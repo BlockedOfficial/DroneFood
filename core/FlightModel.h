@@ -13,6 +13,9 @@ public:
 	FlightModel(const DroneParameters& drone, const Environment& environment);
 	FlightSegment calculateSegment(const Point3D& from, const Point3D& to) const;
 	double availableEnergyWh() const;
+	double cellSizeMeters() const;
+	double maxGroundSpeed() const;
+	double minPower() const;
 
 private:
 

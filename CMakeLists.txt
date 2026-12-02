@@ -37,6 +37,13 @@ set(PROJECT_SOURCES
         core/RouteMetrics.h
         core/RouteEvaluator.h
         core/RouteEvaluator.cpp
+        core/OptimizationCriterion.h
+        core/RoutingCost.h
+        core/RoutingCost.cpp
+        core/WeightedDijkstra.h
+        core/WeightedDijkstra.cpp
+        core/WeightedAStar.h
+        core/WeightedAStar.cpp
 )
 
 if(${QT_VERSION_MAJOR} GREATER_EQUAL 6)

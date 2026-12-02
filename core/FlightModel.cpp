@@ -98,3 +98,21 @@ double FlightModel::availableEnergyWh() const {
 	return m_drone.batteryCapacityWh * (1 - m_drone.batteryReserve);
 
 }
+
+double FlightModel::cellSizeMeters() const {
+
+	return m_environment.cellSizeMeters;
+
+}
+
+double FlightModel::maxGroundSpeed() const {
+
+	return m_drone.airspeed + m_environment.wind.lenght();
+
+}
+
+double FlightModel::minPower() const {
+
+	return m_drone.cruisePower;
+
+}
