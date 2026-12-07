@@ -11,8 +11,8 @@ set(CMAKE_AUTORCC ON)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-find_package(QT NAMES Qt6 Qt5 REQUIRED COMPONENTS Widgets)
-find_package(Qt${QT_VERSION_MAJOR} REQUIRED COMPONENTS Widgets)
+find_package(QT NAMES Qt6 Qt5 REQUIRED COMPONENTS Widgets Sql)
+find_package(Qt${QT_VERSION_MAJOR} REQUIRED COMPONENTS Widgets Sql)
 
 set(PROJECT_SOURCES
         main.cpp
@@ -44,6 +44,26 @@ set(PROJECT_SOURCES
         core/WeightedDijkstra.cpp
         core/WeightedAStar.h
         core/WeightedAStar.cpp
+        domain/Customer.h
+        domain/Drone.h
+        domain/Order.h
+        domain/Restaurant.h
+        domain/DeliveryMission.h
+        domain/DroneDispatcher.h
+        domain/DroneDispatcher.cpp
+        domain/DroneStatus.h
+        domain/MissionLeg.h
+        domain/MissionPlanner.h
+        domain/MissionPlanner.cpp
+        domain/OrderStatus.h
+        storage/PersistentDispatcher.cpp
+        storage/PersistentDispatcher.h
+        storage/SqliteDispatchRepository.cpp
+        storage/SqliteDispatchRepository.h
+        tests/Tests/tests.cpp
+        tests/Tests/tests.h
+        tests/Experiments/Experiments.h
+        tests/Experiments/Experiments.cpp
 )
 
 if(${QT_VERSION_MAJOR} GREATER_EQUAL 6)
@@ -69,7 +89,7 @@ else()
     endif()
 endif()
 
-target_link_libraries(DroneFood PRIVATE Qt${QT_VERSION_MAJOR}::Widgets)
+target_link_libraries(DroneFood PRIVATE Qt${QT_VERSION_MAJOR}::Widgets Qt${QT_VERSION_MAJOR}::Sql)
 
 set_target_properties(DroneFood PROPERTIES
     MACOSX_BUNDLE_GUI_IDENTIFIER my.example.com

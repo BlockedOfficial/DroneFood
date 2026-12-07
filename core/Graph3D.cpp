@@ -3,7 +3,6 @@
 #include <cmath>
 #include <stdexcept>
 
-#include <QDebug>
 
 Graph3D::Graph3D(int width, int height, int depth)
 	: m_width(width),

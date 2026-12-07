@@ -4,8 +4,8 @@
 #include <cmath>
 #include <stdexcept>
 
-FlightModel::FlightModel(const DroneParameters& drone, const Environment& environment)
-	: m_drone(drone), m_environment(environment){
+FlightModel::FlightModel(const DroneParameters& drone, const Environment& environment, double payloadKG)
+	: m_drone(drone), m_environment(environment), m_payloadKG(payloadKG){
 
 	if (m_drone.airspeed <= 0.0 ||
 		m_drone.cruisePower <= 0.0 ||
@@ -16,6 +16,18 @@ FlightModel::FlightModel(const DroneParameters& drone, const Environment& enviro
 		m_environment.cellSizeMeters <= 0.0) {
 
 		throw std::invalid_argument("Invalid flight model parameters");
+
+	}
+
+	if (!std::isfinite(m_payloadKG) ||
+		!std::isfinite(m_drone.maxPayloadKG) ||
+		!std::isfinite(m_drone.payloadPowerPerKG) ||
+		m_payloadKG < 0.0 ||
+		m_drone.maxPayloadKG < 0.0 ||
+		m_drone.payloadPowerPerKG < 0.0 ||
+		m_payloadKG > m_drone.maxPayloadKG) {
+
+		throw std::invalid_argument("Invalid payload parametrs");
 
 	}
 
@@ -77,7 +89,7 @@ FlightSegment FlightModel::calculateSegment(const Point3D& from, const Point3D& 
 
 	result.timeSeconds = distance / groundSpeed;
 
-	double power = m_drone.cruisePower;
+	double power = m_drone.cruisePower + m_payloadKG * m_drone.payloadPowerPerKG;
 
 	if (displacement.z > 0.0) {
 
@@ -113,6 +125,8 @@ double FlightModel::maxGroundSpeed() const {
 
 double FlightModel::minPower() const {
 
-	return m_drone.cruisePower;
+	double minimumPower = m_drone.cruisePower + m_payloadKG * m_drone.payloadPowerPerKG;
+
+	return minimumPower;
 
 }

@@ -10,7 +10,7 @@ class FlightModel {
 
 public:
 
-	FlightModel(const DroneParameters& drone, const Environment& environment);
+	FlightModel(const DroneParameters& drone, const Environment& environment, double payloadKG = 0.0);
 	FlightSegment calculateSegment(const Point3D& from, const Point3D& to) const;
 	double availableEnergyWh() const;
 	double cellSizeMeters() const;
@@ -21,6 +21,7 @@ private:
 
 	DroneParameters m_drone;
 	Environment m_environment;
+	double m_payloadKG;
 
 
 };

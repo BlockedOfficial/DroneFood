@@ -13,6 +13,9 @@ struct DroneParameters {
 
 				//  Eдоступная = batteryCapacityWh(1-0,2) = 200 * 0,8 = 160 Вт*ч
 
+	double maxPayloadKG = 3.0;
+	double payloadPowerPerKG = 50.0;
+
 };
 
 #endif //DRONEPARAMETERS_H
