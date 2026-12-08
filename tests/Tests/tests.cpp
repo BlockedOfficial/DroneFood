@@ -791,18 +791,10 @@ int Tests::testingDispecherDrone() {
 };
 
 */
-
+/*
 int Tests::testingDataBase(){
 
     using namespace Test;
-
-    int total = 0;
-    int passed = 0;
-    const auto check = [&](const char* description, bool condition) {
-        ++total;
-        passed += condition;
-        qDebug() << (condition ? "PASS " : "FAIL ") << description << '\n';
-    };
 
     try {
         const QTemporaryDir temp;
@@ -919,6 +911,168 @@ int Tests::testingDataBase(){
     }
 
     qDebug() << passed << '/' << total << " persistence checks passed\n";
+    return passed == total ? 0 : 1;
+
+}
+*/
+int Tests::testingMissionLifecycle(){
+
+    using namespace  Test;
+
+    int total = 0;
+    int passed = 0;
+    const auto check = [&](const char* description, bool condition){
+        ++total;
+        passed += condition;
+        qDebug() << (condition ? "PASS ": "FAIL ") << description << "\n";
+    };
+
+    const double energyWh = 850.0 / 3600.0;                // 0,23611
+    const double remainingWh = 200.0 - energyWh;           // 199,76389
+
+    try {
+        const QTemporaryDir directory;
+        if (!directory.isValid()) {
+            throw std::runtime_error("Cannot create test directory");
+        }
+        const auto path = directory.filePath(QStringLiteral("pr9.sqlite"));
+
+        {
+            auto database = TestDatabase::openDatabase(path, QStringLiteral("legacy"));
+            TestDatabase::execute(database, QStringLiteral(R"sql(
+                CREATE TABLE dispatch_assignments (
+                    order_id INTEGER PRIMARY KEY CHECK (order_id >= 0),
+                    drone_id INTEGER NOT NULL UNIQUE CHECK (drone_id >= 0),
+                    distance_m REAL NOT NULL CHECK (distance_m >= 0),
+                    duration_s REAL NOT NULL CHECK (duration_s >= 0),
+                    energy_wh REAL NOT NULL CHECK (energy_wh >= 0),
+                    remaining_wh REAL NOT NULL CHECK (remaining_wh >= 0)
+                )
+            )sql"));
+            TestDatabase::execute(database, QStringLiteral(
+                "INSERT INTO dispatch_assignments VALUES (101, 10, 40, 4, "
+                "850.0 / 3600.0, 200.0 - 850.0 / 3600.0)"));
+        }
+
+        QSqlDatabase::removeDatabase(QStringLiteral("legacy"));
+
+        {
+            auto database = TestDatabase::openDatabase(path, QStringLiteral("flight"));
+            SqliteDispatchRepository repository(database);
+            Scenario scenario;
+            auto& order = scenario.orders.front();
+            auto& drone = scenario.drones.front();
+            const auto migrated = repository.loadAssignments().at(0);
+
+            //При миграции на PR9 идентификаторы и метрики сохраняются как зарезервированная миссия
+            check("PR9 migration preserves identifiers and metrics as a reserved mission",
+                  migrated.orderId == 101 && migrated.droneId == 10 &&
+                  migrated.phase == MissionPhase::Reserved &&
+                  near(migrated.distanceMeters, 40.0) &&
+                  near(migrated.timeSeconds, 4.0) &&
+                  near(migrated.energyWh, energyWh) &&
+                  near(migrated.remainingBatteryWh, remainingWh));
+
+            check("Dispatch restores reservation on migrated database",
+                  scenario.dispatch(repository).empty() &&
+                  order.status == OrderStatus::Assigned &&
+                  drone.status == DroneStatus::Reserved);
+
+            check("Skipping ahead to delivery is rejected without changing state",
+                  rejects<std::logic_error>([&] { scenario.event(repository, MissionEvent::DeliverOrder); }) &&
+                  order.status == OrderStatus::Assigned && drone.status == DroneStatus::Reserved &&
+                  repository.loadAssignments().at(0).phase == MissionPhase::Reserved);
+            Drone wrongDrone = drone;
+            wrongDrone.id = 99;
+            check("An event with the wrong drone ID is rejected",
+                  rejects<std::invalid_argument>([&] {
+                      MissionLifecycle::advance(repository, order, wrongDrone, MissionEvent::Start);
+                  }));
+
+            check("Start sends the drone to the restaurant",
+                  scenario.event(repository, MissionEvent::Start).phase == MissionPhase::ToRestaurant &&
+                  order.status == OrderStatus::Assigned && drone.status == DroneStatus::FlyingToRestaurant);
+            check("Repeating start is rejected without advancing phase",
+                  rejects<std::logic_error>([&] { scenario.event(repository, MissionEvent::Start); }) &&
+                  repository.loadAssignments().at(0).phase == MissionPhase::ToRestaurant);
+
+            TestDatabase::execute(database, QStringLiteral(R"sql(
+                CREATE TRIGGER reject_phase_update BEFORE UPDATE OF phase ON dispatch_assignments
+                BEGIN SELECT RAISE(ABORT, 'test write failure'); END
+            )sql"));
+            check("Failed phase update leaves both SQLite and runtime statuses intact",
+                  rejects<std::runtime_error>([&] {
+                      scenario.event(repository, MissionEvent::ArriveAtRestaurant);
+                  }) && order.status == OrderStatus::Assigned &&
+                  drone.status == DroneStatus::FlyingToRestaurant &&
+                  repository.loadAssignments().at(0).phase == MissionPhase::ToRestaurant);
+            TestDatabase::execute(database, QStringLiteral("DROP TRIGGER reject_phase_update"));
+
+            check("Arrival at the restaurant enters pickup state",
+                  scenario.event(repository, MissionEvent::ArriveAtRestaurant).phase == MissionPhase::AtRestaurant &&
+                  order.status == OrderStatus::PickingUp && drone.status == DroneStatus::WaitingForPickup);
+            check("Pickup starts flight to the customer",
+                  scenario.event(repository, MissionEvent::PickUpOrder).phase == MissionPhase::ToCustomer &&
+                  order.status == OrderStatus::InTransit && drone.status == DroneStatus::FlyingToCustomer);
+            check("Delivery closes the order while the drone flies back to base",
+                  scenario.event(repository, MissionEvent::DeliverOrder).phase == MissionPhase::ToBase &&
+                  order.status == OrderStatus::Delivered && drone.status == DroneStatus::ReturningToBase &&
+                  near(drone.batteryWh, 200.0));
+        }
+
+        QSqlDatabase::removeDatabase(QStringLiteral("flight"));
+
+
+        {
+            const auto database = TestDatabase::openDatabase(path, QStringLiteral("return"));
+            SqliteDispatchRepository repository(database);
+            Scenario scenario;
+            scenario.orders.push_back({99, 1, 2, 0.5});
+            auto& drone = scenario.drones.front();
+            drone.position = {4, 0, 0};
+            const auto blocked = scenario.dispatch(repository);
+            check("Reopening during return restores statuses and blocks a second assignment",
+                  scenario.orders[0].status == OrderStatus::Delivered && drone.status == DroneStatus::ReturningToBase &&
+                  blocked.size() == 1 && blocked.front().orderId == 99 &&
+                  blocked.front().status == DispatchStatus::NoFeasibleDrone);
+
+            check("Base arrival releases drone, restores position and settles battery",
+                  scenario.event(repository, MissionEvent::ArriveAtBase).phase == MissionPhase::Completed &&
+                  scenario.orders[0].status == OrderStatus::Delivered && drone.status == DroneStatus::Idle &&
+                  drone.position.x == drone.basePosition.x && drone.position.y == drone.basePosition.y &&
+                  drone.position.z == drone.basePosition.z && near(drone.batteryWh, remainingWh));
+            check("A repeated completion cannot debit the battery again",
+                  rejects<std::logic_error>([&] { scenario.event(repository, MissionEvent::ArriveAtBase); }) &&
+                  near(drone.batteryWh, remainingWh));
+
+            Scenario restarted;
+            restarted.orders.push_back({99, 1, 2, 0.5});
+            const auto next = restarted.dispatch(repository);
+            const auto rows = repository.loadAssignments();
+            check("Drone can take another order after completion and history remains",
+                  next.size() == 1 && next.front().orderId == 99 && next.front().mission &&
+                  next.front().mission->idDrone == 10 &&
+                  near(next.front().mission->remainingBatteryWh, 200.0 - 2.0 * energyWh) &&
+                  rows.size() == 2 && rows[0].orderId == 99 && rows[0].phase == MissionPhase::Reserved &&
+                  rows[1].orderId == 101 && rows[1].phase == MissionPhase::Completed &&
+                  restarted.orders[0].status == OrderStatus::Delivered &&
+                  near(restarted.drones[0].batteryWh, remainingWh));
+
+            std::cout << std::fixed << std::setprecision(9)
+                      << "first mission energy=" << rows.at(1).energyWh
+                      << " Wh; battery after return=" << drone.batteryWh
+                      << " Wh; second mission forecast=" << rows.at(0).remainingBatteryWh << " Wh\n";
+        }
+        QSqlDatabase::removeDatabase(QStringLiteral("return"));
+
+
+    } catch (const std::exception& error) {
+        std::cerr << "Unexpected exception: " << error.what() << '\n';
+        return 1;
+    }
+
+    qDebug() << passed << '/' << total << " mission lifecycle checks passed\n";
+
     return passed == total ? 0 : 1;
 
 }

@@ -1,69 +1,41 @@
 #include "PersistentDispatcher.h"
+#include "MissionLifecycle.h"
 
 #include <algorithm>
 #include <cstddef>
-#include <unordered_set>
 
 std::vector<DispatchDecision> PersistentDispatcher::dispatch(
 
-                                          SqliteDispatchRepository& repository,
-                                          const Graph3D& graph,
-                                          const Environment& environment,
-                                          std::vector<Drone>& drones,
-                                          std::vector<Order>& orders,
-                                          const std::vector<Restaurant>& restaurants,
-                                          const std::vector<Customer>& customers,
-                                          OptimizationCriterion criterion){
+                 SqliteDispatchRepository& repository,
+                 const Graph3D& graph,
+                 const Environment& environment,
+                 std::vector<Drone>& drones,
+                 std::vector<Order>& orders,
+                 const std::vector<Restaurant>& restaurants,
+                 const std::vector<Customer>& customers,
+                 OptimizationCriterion criterion){
 
-    std::vector<Drone> stagedDrones = drones;
-    std::vector<Order> stagedOrders = orders;
 
-    std::unordered_set<int> assignedOrders;
-    std::unordered_set<int> reservedDrones;
-
-    for (const StoredAssignment& assignment : repository.loadAssignments()) {
-
-        assignedOrders.insert(assignment.orderId);
-        reservedDrones.insert(assignment.droneId);
-
-    }
-
-    for (Order& order : stagedOrders) {
-
-        if (order.status == OrderStatus::Pending && assignedOrders.count(order.id) != 0) {
-
-            order.status = OrderStatus::Assigned;
-
-        }
-
-    }
-
-    for (Drone& drone : stagedDrones) {
-
-        if (drone.status == DroneStatus::Idle && reservedDrones.count(drone.id) != 0) {
-
-            drone.status = DroneStatus::Reserved;
-
-        }
-
-    }
+    auto stagedDrones = drones;
+    auto stagedOrders = orders;
+    MissionLifecycle::restore(repository.loadAssignments(), stagedDrones, stagedOrders);
 
     std::vector<DispatchDecision> decisions = DroneDispatcher::dispatch(
         graph, environment, stagedDrones, stagedOrders, restaurants, customers, criterion);
 
     const bool hasAssignments = std::any_of(decisions.begin(), decisions.end(),
-
-        [](const DispatchDecision& decision) {        
+        [](const DispatchDecision& decision) {
             return decision.status == DispatchStatus::Assigned;
         });
-
     if (hasAssignments) {
         repository.saveAssignments(decisions);
     }
 
-    // РљР°Р¶РґС‹Р№ СЃС‚Р°С‚СѓСЃ РјРµРЅСЏРµС‚СЃСЏ. РС… РїСѓР±Р»РёРєР°С†РёСЏ Р±РµР· РїРµСЂРµСЂР°СЃРїСЂРµРґРµР»РµРЅРёСЏ РІРµРєС‚РѕСЂРѕРІ РІС‹Р·С‹РІР°СЋС‰РµР№ СЃС‚РѕСЂРѕРЅС‹.
+    // Публикация смоделированых состояний без перераспределения.
     for (std::size_t i = 0; i < drones.size(); ++i) {
         drones[i].status = stagedDrones[i].status;
+        drones[i].position = stagedDrones[i].position;
+        drones[i].batteryWh = stagedDrones[i].batteryWh;
     }
     for (std::size_t i = 0; i < orders.size(); ++i) {
         orders[i].status = stagedOrders[i].status;

@@ -14,11 +14,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 find_package(QT NAMES Qt6 Qt5 REQUIRED COMPONENTS Widgets Sql)
 find_package(Qt${QT_VERSION_MAJOR} REQUIRED COMPONENTS Widgets Sql)
 
-set(PROJECT_SOURCES
-        main.cpp
-        mainwindow.cpp
-        mainwindow.h
-        mainwindow.ui
+set(MODEL_SOURCES
         core/Graph3D.cpp
         core/Graph3D.h
         core/Point3D.h
@@ -42,28 +38,50 @@ set(PROJECT_SOURCES
         core/RoutingCost.cpp
         core/WeightedDijkstra.h
         core/WeightedDijkstra.cpp
-        core/WeightedAStar.h
-        core/WeightedAStar.cpp
-        domain/Customer.h
-        domain/Drone.h
-        domain/Order.h
-        domain/Restaurant.h
-        domain/DeliveryMission.h
-        domain/DroneDispatcher.h
-        domain/DroneDispatcher.cpp
+        core/WeightedAstar.h
+        core/WeightedAstar.cpp
         domain/DroneStatus.h
+        domain/Drone.h
+        domain/Restaurant.h
+        domain/Customer.h
+        domain/OrderStatus.h
+        domain/Order.h
         domain/MissionLeg.h
+        domain/DeliveryMission.h
         domain/MissionPlanner.h
         domain/MissionPlanner.cpp
-        domain/OrderStatus.h
-        storage/PersistentDispatcher.cpp
-        storage/PersistentDispatcher.h
-        storage/SqliteDispatchRepository.cpp
+        domain/DroneDispatcher.h
+        domain/DroneDispatcher.cpp
+        domain/MissionPhase.h
+)
+
+set(STORAGE_SOURCES
         storage/SqliteDispatchRepository.h
-        tests/Tests/tests.cpp
-        tests/Tests/tests.h
+        storage/SqliteDispatchRepository.cpp
+        storage/PersistentDispatcher.h
+        storage/PersistentDispatcher.cpp
+        storage/MissionLifecycle.h
+        storage/MissionLifecycle.cpp
+)
+
+set(SIMULATION_SOURCES
+        simulation/DeliverySimulator.h
+        simulation/DeliverySimulator.cpp
+
+)
+
+set(PROJECT_SOURCES
+        main.cpp
+        mainwindow.cpp
+        mainwindow.h
+        mainwindow.ui
+        ${MODEL_SOURCES}
+        ${STORAGE_SOURCES}
+        ${SIMULATION_SOURCES}
         tests/Experiments/Experiments.h
         tests/Experiments/Experiments.cpp
+        tests/Tests/tests.h
+        tests/Tests/tests.cpp
 )
 
 if(${QT_VERSION_MAJOR} GREATER_EQUAL 6)

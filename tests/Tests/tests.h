@@ -5,7 +5,6 @@
 #include <iostream>
 
 #include "../../core/Graph3D.h"
-#include "../../core/Point3D.h"
 #include "../../core/Astar.h"
 #include "../../core/DroneParameters.h"
 #include "../../core/Environment.h"
@@ -20,13 +19,14 @@
 #include "../../domain/Order.h"
 #include "../../domain/DeliveryMission.h"
 #include "../../domain/MissionPlanner.h"
-#include "../../domain/DroneDispatcher.h"
 #include "../../storage/PersistentDispatcher.h"
+#include "../../storage/MissionLifecycle.h"
 
 #include <QCoreApplication>
 #include <QSqlError>
 #include <QSqlQuery>
 #include <QTemporaryDir>
+#include <QDebug>
 #include <cmath>
 #include <iomanip>
 #include <iostream>
@@ -39,19 +39,18 @@ namespace Test{
 	using Criterion = OptimizationCriterion;
 
 	struct Scenario {
-		Graph3D graph{ 5, 1, 1 };
-		Environment environment{ {0.0, 0.0, 0.0}, 10.0 };
-		std::vector<Drone> drones{ 2 };
-        std::vector<Order> orders{ {101, 1, 2, 0.5}, {102, 1,2, 0.5} };
-		std::vector<Restaurant> restaurants{ {1, "Restaurant", {2, 0, 0}} };
-		std::vector<Customer> customers{ {2, "Customer", {4, 0, 0}} };
+
+        Graph3D graph{5, 1, 1};
+        Environment environment{{0.0, 0.0, 0.0}, 10.0};
+        std::vector<Drone> drones{1};
+        std::vector<Order> orders{{101, 1, 2, 0.5}};
+        std::vector<Restaurant> restaurants{{1, "Restaurant", {2, 0, 0}}};
+        std::vector<Customer> customers{{2, "Customer", {4, 0, 0}}};
 
 		Scenario()
 		{
-			drones[0].id = 10;
-			drones[0].position = drones[0].basePosition = { 2, 0, 0 };
-			drones[1].id = 20;
-			drones[1].position = drones[1].basePosition = { 0, 0, 0 };			
+            drones.front().id = 10;
+            drones.front().position = drones.front().basePosition = {2, 0, 0};
 		}
 
         std::vector<DispatchDecision> dispatch(SqliteDispatchRepository& repository)
@@ -60,7 +59,26 @@ namespace Test{
                 repository, graph, environment, drones, orders, restaurants, customers,
                 OptimizationCriterion::Energy);
         }
+
+        StoredAssignment event(SqliteDispatchRepository& repository, MissionEvent event)
+        {
+            return MissionLifecycle::advance(repository, orders.front(), drones.front(), event);
+        }
+
 	};
+
+    template <typename Error, typename Work>
+    bool rejects(const Work& work){
+
+        try {
+            work();
+        } catch (const Error&) {
+            return true;
+        }
+        return false;
+    }
+
+
 
 
 } // end namespace Test
@@ -95,6 +113,8 @@ public:
 
     int testingDataBase();
 
+    int testingMissionLifecycle();
+
 
 private:
 
@@ -127,7 +147,9 @@ private:
 };
 
 class TestDatabase {
+
 public:
+
     TestDatabase(const QString& path, const QString& name)
         : m_name(name)
     {
@@ -146,12 +168,21 @@ public:
         QSqlDatabase::removeDatabase(m_name);
     }
 
-    static void execute(const QSqlDatabase& database, const QString& sql)
-    {
+    static void execute(const QSqlDatabase& database, const QString& sql){
         QSqlQuery query(database);
         if (!query.exec(sql)) {
             throw std::runtime_error(query.lastError().text().toStdString());
         }
+    }
+
+    static QSqlDatabase openDatabase(const QString& path, const QString& name)
+    {
+        auto database = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), name);
+        database.setDatabaseName(path);
+        if (!database.open()) {
+            throw std::runtime_error(database.lastError().text().toStdString());
+        }
+        return database;
     }
 
     QSqlDatabase connection() const
